@@ -1,0 +1,48 @@
+Test Report — Affirmations (anp-31-affirmations)
+==================================================
+
+Total test suites   : 5 passed, 5 total
+Total tests         : 41
+Passed              : 41
+Failed              : 0
+Skipped             : 0
+Confidence Score    : 10/10
+Regression Coverage : Yes
+Execution Time      : 5.766 s
+
+Suite Breakdown:
+1. test/affirmations.test.js (7 passed)
+   - Entry registration (appOption["AI Affirmations Note"])
+   - End-to-end prompt -> Gemini -> createNote -> insertNoteContent -> openNote -> completion alert
+   - Custom requirement override of topic dropdown
+   - Cancellation (null and non-array prompt return regression)
+   - Missing API key early exit
+   - Empty createNote UUID regression guard
+   - Gemini, insertNoteContent, and openNote failure alerts
+
+2. test/constants.test.js (11 passed)
+   - Active vs legacy Gemini model filtering
+   - Topic dropdown + Custom... + optional text input structure
+   - Random topic bounds clamping and resolution
+   - Custom topic sanitization/capping
+   - Affirmation count parsing/clamping/defaulting
+   - Prompt interpolation and schema required fields
+
+3. test/amplenote.test.js (6 passed)
+   - getApiKey / requireApiKey trimming, non-string safety, missing-key alert
+   - alert / prompt / createNote forwarding
+   - insertNoteContent / openNote UUID trimming and blank/missing UUID regression guard
+
+4. test/gemini.test.js (10 passed)
+   - GeminiError & retryable status classification
+   - Response text extraction & sanitized error descriptions
+   - Request header auth (x-goog-api-key), URL encoding, pre-fetch validation
+   - Non-HTTPS redirect rejection, AbortError 504 timeout, MAX_TOKENS empty response
+   - Model fallback chain & non-retryable early stop
+   - Structured JSON fence stripping, field normalization, malformed/empty rejections
+
+5. test/utils.test.js (7 passed)
+   - sanitizeInline (whitespace, invisible/bidi chars, ZWJ emoji, astral truncation, non-strings)
+   - trimText & assertSecureResponseUrl
+   - formatStamp & buildNoteTitle (valid dates + invalid Date/fallback regression)
+   - renderAffirmationsNote & buildAffirmationsNoteMarkdown (normal + missing-args regression)
