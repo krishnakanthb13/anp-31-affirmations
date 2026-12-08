@@ -73,6 +73,23 @@ describe("utils/markdown — renderAffirmationsNote & buildAffirmationsNoteMarkd
     expect(full).toContain("> Model: gemini-3.1-flash-lite.");
   });
 
+  test("Security: escapes markdown metacharacters in model/user fields", () => {
+    const body = renderAffirmationsNote({
+      heading: "# Not A Heading",
+      context: "**bold** and _italic_",
+      affirmations: ["I [am] `strong`.", "2. nested item", "- bullet"],
+      guidance: "See [link](http://example.com).",
+      topic: "T"
+    });
+
+    expect(body).toContain("### \\# Not A Heading");
+    expect(body).toContain("**Context:** \\*\\*bold\\*\\* and \\_italic\\_");
+    expect(body).toContain("1. I \\[am\\] \\`strong\\`.");
+    expect(body).toContain("2. 2\\. nested item");
+    expect(body).toContain("3. \\- bullet");
+    expect(body).toContain("**Guidance:** See \\[link\\](http://example.com).");
+  });
+
   test("Edge Cases / Regression: handles missing arguments without undefined or crashes", () => {
     const body = renderAffirmationsNote();
     expect(body).toContain("### Random Topic");
