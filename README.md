@@ -1,1 +1,72 @@
 # anp-31-affirmations
+
+Amplenote plugin that generates structured, first-person AI affirmations notes powered by Gemini.
+
+> **Structured output:** Affirmations are requested from Gemini as JSON fields and rendered deterministically by the plugin, keeping every generated note consistent across models and runs.
+>
+> 📄 **Technical details**: [CODE_DOCUMENTATION.md](CODE_DOCUMENTATION.md) · **Design rationale**: [DESIGN_PHILOSOPHY.md](DESIGN_PHILOSOPHY.md) · **Security audit**: [SECURITY.md](SECURITY.md)
+
+| Command | Type | What it does |
+| :--- | :--- | :--- |
+| **AI Affirmations Note** | `appOption` | Prompts for a Gemini model, affirmation topic (dropdown or custom requirement), and count, then creates and opens a formatted note tagged `-reports/-affirmations`. |
+
+## Quick Start & Install
+
+1. Create a plugin note in Amplenote (e.g. **Affirmations Plugin**).
+2. Add a metadata table at the top of the note:
+
+   | Field | Value |
+   | :--- | :--- |
+   | `name` | Affirmations |
+   | `description` | Generate structured AI affirmations notes powered by Gemini |
+   | `setting` | Gemini API Key |
+
+3. Add a JavaScript code block and paste [`build/affirmations.compiled.js`](build/affirmations.compiled.js) into it.
+4. Enable the plugin under **Account Settings → Plugins** and add your Google AI Studio key ([get one](https://aistudio.google.com/app/apikey)) to the `Gemini API Key` plugin setting.
+5. Open Quick Search / App Options and run **AI Affirmations Note**.
+
+## Configuration
+
+| Setting / Option | Default | Description |
+| :--- | :--- | :--- |
+| `Gemini API Key` | *(required)* | Amplenote plugin setting holding your Google Generative Language API key. |
+| **Gemini Model variants** | `gemini-3.1-flash-lite` | Selectable active Gemini models (`gemini-3.1-flash-lite`, `gemini-3.5-flash-lite`, `gemini-4-hydrogen`, `gemini-3.8-flash`, `gemini-3-flash-preview`). |
+| **Affirmations Topic** | `Random Topic` | Choose from 21 built-in topics (e.g. `Self-Love`, `Confidence`, `Gratitude`, `Inner Peace`, `Resilience`), `Random Topic` (picks a concrete topic automatically), or `Custom…`. |
+| **Custom Requirement** | *(empty)* | Optional free-text prompt override (sanitized and capped at 120 characters). |
+| **Number of Affirmations** | `10` | Requested affirmation count, clamped to `1–50` (invalid or non-positive values default to `10`). |
+
+## How It Works
+
+### Topic Selection & Concrete Randomness
+- Choosing a built-in topic uses it directly.
+- Typing into **Custom Requirement** overrides the topic dropdown.
+- Choosing **Random Topic** (or selecting **Custom…** with a blank custom field) picks a concrete topic from the built-in 21-topic pool rather than sending the placeholder text `"Random Topic"` to the model.
+- Each generated note is titled `<Topic> — YYMMDD_HHMMSS` so repeated runs on the same topic never collide.
+
+### Structured Output & Deterministic Layout
+Gemini is called with `responseMimeType: "application/json"` and `AFFIRMATIONS_SCHEMA` (`heading`, `context`, `affirmations[]`, `guidance`). The plugin sanitizes every field and renders the markdown:
+
+```markdown
+### Daily Confidence
+
+**Context:** Confidence grows through consistent small wins.
+
+1. I trust my abilities.
+2. I speak with clarity and calm.
+
+**Guidance:** Repeat each affirmation aloud every morning.
+
+> Topic: Confidence.
+> When: Affirmations_Pro_261208_090503.
+> Number of Affirmations: 2.
+> Model: gemini-3.1-flash-lite.
+```
+
+### Reliability & Retry Fallback
+Transient `429`, `5xx`, and transport errors retry (`GEMINI_RETRY_ATTEMPTS = 2`, `800 ms` linear backoff) and fall back across `GEMINI_FLASH_LITE_CHAIN` (`gemini-3.1-flash-lite` → `gemini-3.5-flash-lite`). Hard failures (`400`, `401`, `403`, safety blocks) abort immediately with an actionable alert.
+
+## Development & Verification
+
+- **Bundle**: `node esbuild.js 31` → outputs `build/affirmations.compiled.js`
+- **Test**: `$env:NODE_OPTIONS="--experimental-vm-modules"; node node_modules/jest/bin/jest.js "anp-31-affirmations/test" --verbose` (5 suites, 41 tests)
+- **Lint & Format**: `npx prettier --check "anp-31-affirmations/affirmations.js" "anp-31-affirmations/lib/**/*.js"` and `npx eslint "anp-31-affirmations/affirmations.js" "anp-31-affirmations/lib"`
