@@ -4,13 +4,21 @@ Amplenote plugin that generates structured, first-person AI affirmations notes p
 
 > **Structured output:** Affirmations are requested from Gemini as JSON fields and rendered deterministically by the plugin, keeping every generated note consistent across models and runs.
 >
-> 📄 **Technical details**: [CODE_DOCUMENTATION.md](CODE_DOCUMENTATION.md) · **Design rationale**: [DESIGN_PHILOSOPHY.md](DESIGN_PHILOSOPHY.md) · **Security audit**: [SECURITY.md](SECURITY.md)
+> 🚀 **1-Click Install**: [Amplenote Plugin Directory](https://www.amplenote.com/plugins/5kcViqF1PqzsbrESVneD1puF) · 🎥 **Video Walkthrough**: [Watch on YouTube](https://youtu.be/N6p-kasn0OI)
+>
+> 📄 **Technical details**: [CODE_DOCUMENTATION.md](CODE_DOCUMENTATION.md) · **Design rationale**: [DESIGN_PHILOSOPHY.md](DESIGN_PHILOSOPHY.md) · **Security audit**: [SECURITY.md](SECURITY.md) · **Code audit**: [ds.md](ds.md) · **Release notes**: [RELEASE_NOTES.md](RELEASE_NOTES.md) · **License**: [GPL v3](LICENSE)
 
 | Command | Type | What it does |
 | :--- | :--- | :--- |
 | **AI Affirmations Note** | `appOption` | Prompts for a Gemini model, affirmation topic (dropdown or custom requirement), and count, then creates and opens a formatted note tagged `-reports/-affirmations`. |
 
 ## Quick Start & Install
+
+### Option 1 — 1-Click Install (Recommended)
+
+Install directly from the [Amplenote Plugin Directory](https://www.amplenote.com/plugins/5kcViqF1PqzsbrESVneD1puF), or watch the [YouTube walkthrough](https://youtu.be/N6p-kasn0OI) for a guided tour.
+
+### Option 2 — Manual Install
 
 1. Create a plugin note in Amplenote (e.g. **Affirmations Plugin**).
 2. Add a metadata table at the top of the note:
@@ -19,6 +27,7 @@ Amplenote plugin that generates structured, first-person AI affirmations notes p
    | :--- | :--- |
    | `name` | Affirmations |
    | `description` | Generate structured AI affirmations notes powered by Gemini |
+   | `icon` | self_improvement |
    | `setting` | Gemini API Key |
 
 3. Add a JavaScript code block and paste [`build/affirmations.compiled.js`](build/affirmations.compiled.js) into it.
@@ -69,6 +78,15 @@ The footer is provenance, not aspiration: `Number of Affirmations` is the count 
 Transient `429`, `5xx`, transport errors, and empty responses retry (`GEMINI_RETRY_ATTEMPTS = 2`, `800 ms` linear backoff) and fall back across `GEMINI_FLASH_LITE_CHAIN` (`gemini-3.1-flash-lite` → `gemini-3.5-flash-lite`); unknown or retired model ids advance to the next model immediately. Hard failures (`400`, `401`, `403`, safety blocks) abort immediately with an actionable alert. The JSON output token budget scales with the requested count, and a reply cut off by the token limit is reported as such instead of a generic parse error.
 
 ## Development & Verification
+
+### Technical Details
+- **Entry point**: `affirmations.js` (registers `appOption["AI Affirmations Note"]`).
+- **Modular structure (`lib/`)**:
+  - `lib/constants.js` — Gemini model catalog, 21 built-in topics, prompt/schema builders, input notices, and token budget scaling.
+  - `lib/features/aiAffirmations.js` — End-to-end `runAiAffirmations` orchestration.
+  - `lib/api/` (`amplenote.js`, `gemini.js`, `index.js`) — Isolated `app.*` wrappers and Gemini REST client with retries/fallback.
+  - `lib/utils/` (`security.js`, `datetime.js`, `markdown.js`, `index.js`) — Pure sanitization, timestamping, and deterministic markdown rendering.
+- **Bundler**: `node esbuild.js 31` compiles the ESM graph into an IIFE bundle at `build/affirmations.compiled.js` (~24 KB).
 
 - **Bundle**: `node esbuild.js 31` → outputs `build/affirmations.compiled.js`
 - **Test**: `$env:NODE_OPTIONS="--experimental-vm-modules"; node node_modules/jest/bin/jest.js "anp-31-affirmations/test" --verbose` (5 suites, 59 tests)
