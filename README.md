@@ -32,8 +32,8 @@ Amplenote plugin that generates structured, first-person AI affirmations notes p
 | `Gemini API Key` | *(required)* | Amplenote plugin setting holding your Google Generative Language API key. |
 | **Gemini Model variants** | `gemini-3.1-flash-lite` | Selectable active Gemini models (`gemini-3.1-flash-lite`, `gemini-3.5-flash-lite`, `gemini-4-hydrogen`, `gemini-3.8-flash`, `gemini-3-flash-preview`). |
 | **Affirmations Topic** | `Random Topic` | Choose from 21 built-in topics (e.g. `Self-Love`, `Confidence`, `Gratitude`, `Inner Peace`, `Resilience`), `Random Topic` (picks a concrete topic automatically), or `Custom…`. |
-| **Custom Requirement** | *(empty)* | Optional free-text prompt override (sanitized and capped at 120 characters). |
-| **Number of Affirmations** | `10` | Requested affirmation count, clamped to `1–50` (invalid or non-positive values default to `10`). |
+| **Custom Requirement** | *(empty)* | Optional free-text prompt override (sanitized and capped at 120 characters; truncation is noted in the start alert). |
+| **Number of Affirmations** | `10` | Requested affirmation count. Numeric input is clamped to `1–50`; non-numeric input falls back to `10`. Normalization is noted in the start alert. |
 
 ## How It Works
 
@@ -41,10 +41,11 @@ Amplenote plugin that generates structured, first-person AI affirmations notes p
 - Choosing a built-in topic uses it directly.
 - Typing into **Custom Requirement** overrides the topic dropdown.
 - Choosing **Random Topic** (or selecting **Custom…** with a blank custom field) picks a concrete topic from the built-in 21-topic pool rather than sending the placeholder text `"Random Topic"` to the model.
+- The resolved topic is sent inside `<topic>` tags that the model is instructed to treat strictly as subject matter, so a pasted requirement cannot steer the generation.
 - Each generated note is titled `<Topic> — YYMMDD_HHMMSS` so repeated runs on the same topic never collide.
 
 ### Structured Output & Deterministic Layout
-Gemini is called with `responseMimeType: "application/json"` and `AFFIRMATIONS_SCHEMA` (`heading`, `context`, `affirmations[]`, `guidance`). The plugin sanitizes every field and renders the markdown:
+Gemini is called with `responseMimeType: "application/json"` and a count-pinned schema (`heading`, `context`, `affirmations[]` with `minItems`/`maxItems` set to the request, `guidance`). The plugin sanitizes every field, escapes markdown metacharacters, caps the list at the requested count, and renders the markdown:
 
 ```markdown
 ### Daily Confidence
@@ -62,11 +63,13 @@ Gemini is called with `responseMimeType: "application/json"` and `AFFIRMATIONS_S
 > Model: gemini-3.1-flash-lite.
 ```
 
+The footer is provenance, not aspiration: `Number of Affirmations` is the count actually delivered (the list is capped at the request) and `Model` names the model that actually generated the content, annotated as `gemini-3.1-flash-lite (fallback from gemini-4-hydrogen)` when a backup model had to take over.
+
 ### Reliability & Retry Fallback
-Transient `429`, `5xx`, and transport errors retry (`GEMINI_RETRY_ATTEMPTS = 2`, `800 ms` linear backoff) and fall back across `GEMINI_FLASH_LITE_CHAIN` (`gemini-3.1-flash-lite` → `gemini-3.5-flash-lite`). Hard failures (`400`, `401`, `403`, safety blocks) abort immediately with an actionable alert.
+Transient `429`, `5xx`, transport errors, and empty responses retry (`GEMINI_RETRY_ATTEMPTS = 2`, `800 ms` linear backoff) and fall back across `GEMINI_FLASH_LITE_CHAIN` (`gemini-3.1-flash-lite` → `gemini-3.5-flash-lite`); unknown or retired model ids advance to the next model immediately. Hard failures (`400`, `401`, `403`, safety blocks) abort immediately with an actionable alert. The JSON output token budget scales with the requested count, and a reply cut off by the token limit is reported as such instead of a generic parse error.
 
 ## Development & Verification
 
 - **Bundle**: `node esbuild.js 31` → outputs `build/affirmations.compiled.js`
-- **Test**: `$env:NODE_OPTIONS="--experimental-vm-modules"; node node_modules/jest/bin/jest.js "anp-31-affirmations/test" --verbose` (5 suites, 41 tests)
+- **Test**: `$env:NODE_OPTIONS="--experimental-vm-modules"; node node_modules/jest/bin/jest.js "anp-31-affirmations/test" --verbose` (5 suites, 59 tests)
 - **Lint & Format**: `npx prettier --check "anp-31-affirmations/affirmations.js" "anp-31-affirmations/lib/**/*.js"` and `npx eslint "anp-31-affirmations/affirmations.js" "anp-31-affirmations/lib"`

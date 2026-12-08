@@ -10,7 +10,7 @@
 | ----------- | ----- |
 | 🔴 Critical | 0     |
 | 🟡 Warning  | 0     |
-| 🟢 Passed   | 13    |
+| 🟢 Passed   | 16    |
 
 ## Findings
 
@@ -28,8 +28,11 @@ None.
 - **No `eval()` or dynamic code loading.** No `eval()`, `new Function()`, `require()`, or dynamic `import()` calls appear anywhere in the plugin or bundle.
 - **No HTML / DOM XSS sinks.** No `innerHTML`, `outerHTML`, `document.write`, `insertAdjacentHTML`, or HTML string templates exist; output is strictly markdown and plain text.
 - **Model output sanitized and capped.** `generateStructuredFields()` in `lib/api/gemini.js` normalizes all returned fields through `sanitizeInline()`, stripping invisible/control/bidi characters, collapsing newlines, and enforcing length caps (`TOPIC_MAX_LENGTH`, `AFFIRMATION_ITEM_MAX_LENGTH`, `AFFIRMATION_PROSE_MAX_LENGTH`).
-- **User topic input sanitized and count bounded.** `resolveTopic()` sanitizes both dropdown and custom text inputs (`TOPIC_MAX_LENGTH = 120`), and `resolveAffirmationCount()` clamps the count to `1..50`.
-- **Upstream errors sanitized.** `describeError()`, `describeEmptyResponse()`, and `alertFailure()` sanitize and cap upstream error/block strings at `ERROR_MESSAGE_MAX_LENGTH` (`300`).
+- **User topic input sanitized and count bounded.** `resolveTopic()` sanitizes both dropdown and custom text inputs (`TOPIC_MAX_LENGTH = 120`), and `resolveAffirmationCount()` strictly parses and clamps the count to `1..50`.
+- **Prompt injection containment.** `buildAffirmationsPrompt()` strips angle brackets from the topic and wraps it in `<topic>` tags with explicit instructions to treat the tagged text strictly as subject matter, so a pasted custom requirement cannot rewrite the generation instructions.
+- **Markdown injection containment.** `escapeMarkdown()` in `lib/utils/markdown.js` escapes metacharacters and block markers (headings, lists, quotes, links, emphasis) in every model- or user-derived field before it is rendered into the note.
+- **Model id allowlist.** `resolveModel()` validates the picked model against the `GEMINI_MODELS` catalog before it is interpolated into the request URL (which is additionally guarded by `encodeURIComponent(model)`).
+- **Upstream errors sanitized.** `describeError()`, `classifyEmptyResponse()`, and `alertFailure()` sanitize and cap upstream error/block strings at `ERROR_MESSAGE_MAX_LENGTH` (`300`).
 - **HTTPS-only transport & redirect guard.** `GEMINI_BASE_URL` uses `https://`, `model` is URL-encoded with `encodeURIComponent(model)`, and `assertSecureResponseUrl()` blocks any redirect chain ending off `https:`.
 - **Bounded network calls.** `generateContent()` wraps both `fetch()` and `response.json()` under an `AbortController` timeout (`45,000 ms`) with `clearTimeout` in `finally`.
 - **Dependency audit clean for runtime.** `anp-31-affirmations` bundles zero third-party runtime packages (`npm audit --omit=dev`: `0` vulnerabilities). Root `npm audit` reports `19` moderate advisories in dev-only `glob <=14.0.5` under `jest` / `ts-jest` (`0` high, `0` critical).
