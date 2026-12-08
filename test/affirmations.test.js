@@ -87,8 +87,59 @@ describe("affirmations.js plugin entry point", () => {
     );
     const insertedMarkdown = app.insertNoteContent.mock.calls[0][1];
     expect(insertedMarkdown).toContain("> Topic: Public Speaking Calm.");
-    expect(insertedMarkdown).toContain("> Number of Affirmations: 5.");
+    expect(insertedMarkdown).toContain("> Number of Affirmations: 2.");
     expect(insertedMarkdown).toContain("> Model: gemini-4-hydrogen.");
+  });
+
+  test("Happy Path: caps output at the requested count and stamps the delivered count", async () => {
+    global.fetch = mockGeminiAffirmations({ ...SAMPLE_RESPONSE, affirmations: ["One.", "Two.", "Three."] });
+    const app = createMockApp({
+      prompt: jest.fn().mockResolvedValue([DEFAULT_GEMINI_MODEL, "Confidence", "", "2"])
+    });
+
+    await plugin.appOption["AI Affirmations Note"](app);
+
+    const insertedMarkdown = app.insertNoteContent.mock.calls[0][1];
+    expect(insertedMarkdown).toContain("1. One.\n2. Two.");
+    expect(insertedMarkdown).not.toContain("Three.");
+    expect(insertedMarkdown).toContain("> Number of Affirmations: 2.");
+  });
+
+  test("Happy Path: stamps the model that actually generated the note when falling back", async () => {
+    global.fetch = jest
+      .fn()
+      .mockResolvedValueOnce({ ok: false, status: 503, json: async () => ({}) })
+      .mockResolvedValueOnce({ ok: false, status: 503, json: async () => ({}) })
+      .mockResolvedValueOnce({
+        ok: true,
+        status: 200,
+        url: "https://generativelanguage.googleapis.com/v1beta/models/gemini-3.1-flash-lite:generateContent",
+        json: async () => ({ candidates: [{ content: { parts: [{ text: JSON.stringify(SAMPLE_RESPONSE) }] } }] })
+      });
+    const app = createMockApp({
+      prompt: jest.fn().mockResolvedValue(["gemini-4-hydrogen", "Confidence", "", "2"])
+    });
+
+    await plugin.appOption["AI Affirmations Note"](app);
+
+    const insertedMarkdown = app.insertNoteContent.mock.calls[0][1];
+    expect(insertedMarkdown).toContain("> Model: gemini-3.1-flash-lite (fallback from gemini-4-hydrogen).");
+    expect(global.fetch).toHaveBeenCalledTimes(3);
+  });
+
+  test("Edge Cases: surfaces normalization notices alongside the started alert", async () => {
+    global.fetch = mockGeminiAffirmations(SAMPLE_RESPONSE);
+    const app = createMockApp({
+      prompt: jest.fn().mockResolvedValue([DEFAULT_GEMINI_MODEL, "Confidence", "x".repeat(150), "abc"])
+    });
+
+    await plugin.appOption["AI Affirmations Note"](app);
+
+    const startedMessage = app.alert.mock.calls[0][0];
+    expect(startedMessage).toContain(STATUS_MESSAGES.started);
+    expect(startedMessage).toContain("shortened to 120 characters");
+    expect(startedMessage).toContain("whole number - using 10");
+    expect(app.createNote).toHaveBeenCalled();
   });
 
   test("Edge Cases: cancels cleanly when prompt returns null or non-array", async () => {

@@ -6,9 +6,12 @@ import {
   generateContent,
   generateContentWithRetry,
   generateStructuredFields,
-  isRetryable
+  isRetryable,
+  warrantsModelFallback
 } from "../lib/api/gemini.js";
-import { AFFIRMATIONS_FIELDS, AFFIRMATIONS_SCHEMA, ERROR_MESSAGE_MAX_LENGTH } from "../lib/constants.js";
+import { AFFIRMATIONS_FIELDS, ERROR_MESSAGE_MAX_LENGTH, buildAffirmationsSchema } from "../lib/constants.js";
+
+const AFFIRMATIONS_SCHEMA = buildAffirmationsSchema(2);
 
 function mockFetchOk(payload, url = "https://generativelanguage.googleapis.com/v1beta/models/m:generateContent") {
   return jest.fn().mockResolvedValue({
@@ -30,8 +33,31 @@ describe("gemini API — GeminiError, isRetryable, extractText, describeError", 
     expect(isRetryable(new Error("plain"))).toBe(false);
   });
 
-  test("Happy Path & Edge Cases: extractText trims first text part or returns empty", () => {
+  test("Edge Cases: explicit retryable flag overrides status-based classification", () => {
+    expect(isRetryable(new GeminiError("empty", 200, true))).toBe(true);
+    expect(isRetryable(new GeminiError("transport", 0, false))).toBe(false);
+  });
+
+  test("Happy Path: warrantsModelFallback flags unknown/unsupported models only", () => {
+    expect(warrantsModelFallback(new GeminiError("not found", 404))).toBe(true);
+    expect(warrantsModelFallback(new GeminiError("Model x is not supported", 400))).toBe(true);
+    expect(warrantsModelFallback(new GeminiError("bad request", 400))).toBe(false);
+    expect(warrantsModelFallback(new GeminiError("rate limited", 429))).toBe(false);
+    expect(warrantsModelFallback(new Error("plain"))).toBe(false);
+  });
+
+  test("Happy Path & Edge Cases: extractText joins text parts and skips thought parts", () => {
     expect(extractText({ candidates: [{ content: { parts: [{ text: "  hi  " }] } }] })).toBe("hi");
+    expect(
+      extractText({
+        candidates: [{ content: { parts: [{ text: '{"a":' }, { text: "1}" }] } }]
+      })
+    ).toBe('{"a":1}');
+    expect(
+      extractText({
+        candidates: [{ content: { parts: [{ text: "thinking...", thought: true }, { text: "answer" }] } }]
+      })
+    ).toBe("answer");
     expect(extractText({})).toBe("");
     expect(extractText(null)).toBe("");
   });
@@ -129,8 +155,53 @@ describe("gemini API — generateContentWithRetry & generateStructuredFields", (
       attempts: 1,
       retryDelayMs: 0
     });
-    expect(out).toBe("ok");
+    expect(out).toEqual({ text: "ok", modelUsed: "gemini-3.1-flash-lite" });
     expect(global.fetch).toHaveBeenCalledTimes(2);
+  });
+
+  test("Happy Path: advances to the next model when one is unknown or unsupported", async () => {
+    global.fetch = jest
+      .fn()
+      .mockResolvedValueOnce({ ok: false, status: 404, json: async () => ({ error: { message: "not found" } }) })
+      .mockResolvedValueOnce({
+        ok: true,
+        status: 200,
+        json: async () => ({ candidates: [{ content: { parts: [{ text: "ok" }] } }] })
+      });
+
+    const out = await generateContentWithRetry({
+      apiKey: "k",
+      prompt: "p",
+      models: ["gemini-retired", "gemini-3.1-flash-lite"],
+      attempts: 2,
+      retryDelayMs: 0
+    });
+    expect(out).toEqual({ text: "ok", modelUsed: "gemini-3.1-flash-lite" });
+    expect(global.fetch).toHaveBeenCalledTimes(2);
+  });
+
+  test("Edge Cases: retries an empty response and succeeds on the next attempt", async () => {
+    global.fetch = jest
+      .fn()
+      .mockResolvedValueOnce({
+        ok: true,
+        status: 200,
+        json: async () => ({ candidates: [{ finishReason: "STOP", content: { parts: [] } }] })
+      })
+      .mockResolvedValueOnce({
+        ok: true,
+        status: 200,
+        json: async () => ({ candidates: [{ content: { parts: [{ text: "recovered" }] } }] })
+      });
+
+    const out = await generateContentWithRetry({
+      apiKey: "k",
+      prompt: "p",
+      models: ["m1"],
+      attempts: 2,
+      retryDelayMs: 0
+    });
+    expect(out).toEqual({ text: "recovered", modelUsed: "m1" });
   });
 
   test("Error Handling: stops immediately on non-retryable 401 and rejects invalid models list", async () => {
@@ -168,10 +239,13 @@ describe("gemini API — generateContentWithRetry & generateStructuredFields", (
     });
 
     expect(result).toEqual({
-      heading: "Confidence Boost",
-      context: "Own your strengths.",
-      affirmations: ["I am capable.", "I trust myself."],
-      guidance: "Read each morning."
+      fields: {
+        heading: "Confidence Boost",
+        context: "Own your strengths.",
+        affirmations: ["I am capable.", "I trust myself."],
+        guidance: "Read each morning."
+      },
+      modelUsed: "gemini-3.1-flash-lite"
     });
   });
 
@@ -186,6 +260,17 @@ describe("gemini API — generateContentWithRetry & generateStructuredFields", (
         fields: AFFIRMATIONS_FIELDS
       })
     ).rejects.toThrow("not valid JSON");
+
+    global.fetch = mockFetchOk({ candidates: [{ content: { parts: [{ text: '{"heading": "Daily' }] } }] });
+    await expect(
+      generateStructuredFields({
+        apiKey: "k",
+        prompt: "p",
+        models: ["gemini-3.1-flash-lite"],
+        responseSchema: AFFIRMATIONS_SCHEMA,
+        fields: AFFIRMATIONS_FIELDS
+      })
+    ).rejects.toThrow("cut off before the JSON finished");
 
     global.fetch = mockFetchOk({
       candidates: [

@@ -67,6 +67,11 @@ describe("amplenote API — insertNoteContent & openNote", () => {
     expect(app.navigate).toHaveBeenCalledWith("https://www.amplenote.com/notes/note-abc");
   });
 
+  test("Error Handling: throws when navigation is declined", async () => {
+    const app = createAppMock({ navigate: jest.fn().mockResolvedValue(false) });
+    await expect(openNote(app, "note-abc")).rejects.toThrow("declined to navigate");
+  });
+
   test("Error Handling / Regression: rejects missing or blank note UUID", async () => {
     const app = createAppMock();
     await expect(insertNoteContent(app, "", "content")).rejects.toThrow("missing note UUID");
