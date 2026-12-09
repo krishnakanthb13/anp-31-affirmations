@@ -1,0 +1,20 @@
+{
+  "name": "anp-31-affirmations",
+  "version": "0.0.1",
+  "description": "Affirmations - Amplenote plugin for AI-generated affirmation notes powered by Gemini.",
+  "main": "affirmations.js",
+  "type": "module",
+  "scripts": {
+    "build": "npm --prefix .. run build 31",
+    "test": "node --experimental-vm-modules ../node_modules/jest/bin/jest.js test/"
+  },
+  "keywords": [
+    "amplenote",
+    "plugin",
+    "affirmations",
+    "gemini",
+    "ai"
+  ],
+  "author": "Krishna Kanth B",
+  "license": "GPL-3.0-or-later"
+}
