@@ -13,6 +13,17 @@ function sanitizeInline(value, maxLength = 500) {
 function trimText(value) {
   return typeof value === "string" ? value.trim() : "";
 }
+function assertHttpsUrl(url) {
+  let parsed;
+  try {
+    parsed = new URL(url);
+  } catch {
+    throw new Error("Refusing to call the provider with a malformed URL.");
+  }
+  if (parsed.protocol !== "https:") {
+    throw new Error("Refusing to call the provider over an insecure (non-HTTPS) URL.");
+  }
+}
 function assertSecureResponseUrl(response) {
   const finalUrl = response?.url;
   if (typeof finalUrl !== "string" || !finalUrl) return;
@@ -85,9 +96,11 @@ function resolveModel(raw) {
 var GEMINI_FLASH_LITE_CHAIN = ["gemini-3.1-flash-lite", "gemini-3.5-flash-lite"];
 var GEMINI_RETRY_ATTEMPTS = 2;
 var GEMINI_RETRY_DELAY_MS = 800;
+var GEMINI_MAX_RETRY_DELAY_MS = 15e3;
 var GEMINI_TEMPERATURE = 0.9;
 var GEMINI_MAX_OUTPUT_TOKENS = 2048;
 var GEMINI_TIMEOUT_MS = 45e3;
+var GEMINI_TOTAL_TIMEOUT_MS = 9e4;
 var AFFIRMATION_TOKENS_BASE = 1024;
 var AFFIRMATION_TOKENS_PER_ITEM = 96;
 var AFFIRMATION_TOKENS_CAP = 8192;
@@ -237,14 +250,28 @@ async function requireApiKey(app) {
   await alert(app, MISSING_API_KEY_MESSAGE, { preface: PLUGIN_NAME });
   return null;
 }
+function requireAppMethod(app, method) {
+  if (typeof app?.[method] !== "function") {
+    throw new Error(`Amplenote API method "app.${method}" is unavailable.`);
+  }
+  return app[method].bind(app);
+}
 async function alert(app, message, options = {}) {
-  return app.alert(message, options);
+  return requireAppMethod(app, "alert")(message, options);
+}
+function setStatus(app, message) {
+  const setStatusFn = app?.context?.setStatus;
+  if (typeof setStatusFn !== "function") return;
+  try {
+    setStatusFn.call(app.context, message);
+  } catch {
+  }
 }
 async function prompt(app, message, options) {
-  return app.prompt(message, options);
+  return requireAppMethod(app, "prompt")(message, options);
 }
 async function createNote(app, name, tags) {
-  return app.createNote(name, tags);
+  return requireAppMethod(app, "createNote")(name, tags);
 }
 function assertNoteUuid(uuid, action) {
   const trimmed = typeof uuid === "string" ? uuid.trim() : "";
@@ -255,11 +282,15 @@ function assertNoteUuid(uuid, action) {
 }
 async function insertNoteContent(app, uuid, content) {
   const safeUuid = assertNoteUuid(uuid, "insert note content");
-  return app.insertNoteContent({ uuid: safeUuid }, content, { atEnd: true });
+  return requireAppMethod(app, "insertNoteContent")({ uuid: safeUuid }, content, { atEnd: true });
+}
+async function deleteNote(app, uuid) {
+  const safeUuid = assertNoteUuid(uuid, "delete note");
+  return requireAppMethod(app, "deleteNote")({ uuid: safeUuid });
 }
 async function openNote(app, uuid) {
   const safeUuid = assertNoteUuid(uuid, "open note");
-  const navigated = await app.navigate(`https://www.amplenote.com/notes/${safeUuid}`);
+  const navigated = await requireAppMethod(app, "navigate")(`https://www.amplenote.com/notes/${encodeURIComponent(safeUuid)}`);
   if (navigated === false) {
     throw new Error("Amplenote declined to navigate to the note.");
   }
@@ -280,6 +311,18 @@ var GeminiError = class extends Error {
     this.retryable = retryable;
   }
 };
+function parseRetryAfter(value) {
+  if (typeof value !== "string" || !value.trim()) return void 0;
+  const trimmed = value.trim();
+  const seconds = Number(trimmed);
+  if (Number.isFinite(seconds)) {
+    if (seconds <= 0) return 0;
+    return Math.min(seconds * 1e3, GEMINI_MAX_RETRY_DELAY_MS);
+  }
+  const dateMs = Date.parse(trimmed);
+  if (Number.isNaN(dateMs)) return void 0;
+  return Math.min(Math.max(0, dateMs - Date.now()), GEMINI_MAX_RETRY_DELAY_MS);
+}
 function isRetryable(err) {
   if (!(err instanceof GeminiError)) return false;
   return err.retryable === void 0 ? RETRYABLE_STATUSES.has(err.status) : err.retryable;
@@ -319,6 +362,13 @@ function timeoutError(timeoutMs) {
     504
   );
 }
+function withTimeout(promise, timeoutMs, onTimeout) {
+  let timer;
+  const timeout = new Promise((_, reject) => {
+    timer = setTimeout(() => reject(onTimeout()), timeoutMs);
+  });
+  return Promise.race([promise, timeout]).finally(() => clearTimeout(timer));
+}
 function classifyEmptyResponse(data) {
   const reason = sanitizeInline(data?.candidates?.[0]?.finishReason, ERROR_MESSAGE_MAX_LENGTH);
   if (reason === "MAX_TOKENS") {
@@ -357,7 +407,10 @@ async function generateContent({
     throw new GeminiError("No prompt provided for Gemini generation.", 400);
   }
   const url = `${GEMINI_BASE_URL}/models/${encodeURIComponent(model)}:generateContent`;
+  assertHttpsUrl(url);
   const generationConfig = { temperature, maxOutputTokens };
+  const safeTimeoutMs = Number.isFinite(timeoutMs) && timeoutMs > 0 ? timeoutMs : GEMINI_TIMEOUT_MS;
+  const startedAt = Date.now();
   if (responseSchema) {
     generationConfig.responseMimeType = "application/json";
     generationConfig.responseSchema = responseSchema;
@@ -392,13 +445,20 @@ async function generateContent({
     }
     let data = null;
     try {
-      data = await response.json();
+      const remaining = Math.max(1, safeTimeoutMs - (Date.now() - startedAt));
+      data = await withTimeout(response.json(), remaining, () => timeoutError(safeTimeoutMs));
     } catch (err) {
-      if (err?.name === "AbortError") throw timeoutError(timeoutMs);
+      if (err?.name === "AbortError") throw timeoutError(safeTimeoutMs);
+      if (err instanceof GeminiError) throw err;
       data = null;
     }
     if (!response.ok) {
-      throw new GeminiError(describeError(response.status, data), response.status);
+      const error = new GeminiError(describeError(response.status, data), response.status);
+      if (response.status === 429) {
+        const retryAfterMs = parseRetryAfter(response.headers?.get?.("retry-after"));
+        if (retryAfterMs !== void 0) error.retryAfterMs = retryAfterMs;
+      }
+      throw error;
     }
     if (data?.promptFeedback?.blockReason) {
       throw new GeminiError(describeError(response.status, data), response.status);
@@ -417,23 +477,41 @@ async function generateContentWithRetry({
   models = GEMINI_FLASH_LITE_CHAIN,
   attempts = GEMINI_RETRY_ATTEMPTS,
   retryDelayMs = GEMINI_RETRY_DELAY_MS,
+  totalTimeoutMs = GEMINI_TOTAL_TIMEOUT_MS,
+  timeoutMs = GEMINI_TIMEOUT_MS,
   ...params
 }) {
   if (!Array.isArray(models) || !models.length) {
     throw new GeminiError("No Gemini models configured.", 0);
   }
+  const deadline = Date.now() + totalTimeoutMs;
   let lastError = null;
   for (const model of models) {
     for (let attempt = 1; attempt <= attempts; attempt += 1) {
+      const remaining = deadline - Date.now();
+      if (remaining <= 0) {
+        lastError = lastError ?? timeoutError(totalTimeoutMs);
+        break;
+      }
       try {
-        const text = await generateContent({ ...params, model });
+        const text = await generateContent({
+          ...params,
+          model,
+          timeoutMs: Math.min(timeoutMs, remaining)
+        });
         return { text, modelUsed: model };
       } catch (err) {
         lastError = err;
-        if (warrantsModelFallback(err)) break;
+        if (warrantsModelFallback(err) || err.status === 504) break;
         if (!isRetryable(err)) throw err;
         if (attempt < attempts) {
-          await delay(retryDelayMs * attempt);
+          const retryAfterMs = Number.isFinite(err?.retryAfterMs) ? err.retryAfterMs : 0;
+          const wait = Math.min(
+            Math.max(retryDelayMs * attempt, retryAfterMs),
+            GEMINI_MAX_RETRY_DELAY_MS,
+            Math.max(0, deadline - Date.now())
+          );
+          await delay(wait);
         }
       }
     }
@@ -493,6 +571,22 @@ async function generateStructuredFields({ responseSchema, fields, ...params }) {
   return { fields: result, modelUsed };
 }
 
+// anp-31-affirmations/lib/utils/coerce.js
+function normalizePromptResult(result, inputs = []) {
+  if (result === null || result === void 0) return null;
+  if (Array.isArray(result)) return result;
+  if (typeof result === "object") {
+    return inputs.map((input, index) => {
+      const label = input?.label;
+      if (label && Object.prototype.hasOwnProperty.call(result, label)) {
+        return result[label];
+      }
+      return result[index];
+    });
+  }
+  return [result];
+}
+
 // anp-31-affirmations/lib/utils/datetime.js
 var pad = (value) => String(value).padStart(2, "0");
 function formatStamp(date = /* @__PURE__ */ new Date()) {
@@ -536,7 +630,7 @@ function buildAffirmationsNoteMarkdown(body, { topic, count, model, stamp } = {}
     `> Topic: ${escapeMarkdown(subject)}.`,
     `> When: Affirmations_Pro_${safeStamp}.`,
     `> Number of Affirmations: ${safeCount}.`,
-    `> Model: ${safeModel}.`
+    `> Model: ${escapeMarkdown(safeModel)}.`
   ].join("\n");
   return `${trimText(body)}
 ${footer}`;
@@ -550,24 +644,25 @@ async function alertFailure(app, summary, err) {
 ${detail}` : summary, { preface: PLUGIN_NAME });
 }
 async function collectOptions(app) {
-  const result = await prompt(app, AI_DISCLAIMER, {
-    inputs: [
-      {
-        label: "Gemini Model variants",
-        type: "select",
-        options: buildModelOptions(),
-        value: DEFAULT_GEMINI_MODEL
-      },
-      ...buildTopicInputs(),
-      {
-        label: "Number of Affirmations",
-        type: "string",
-        value: String(DEFAULT_AFFIRMATION_COUNT)
-      }
-    ]
-  });
-  if (!Array.isArray(result)) return null;
-  const [model, selectedTopic, customTopic, rawCount] = result;
+  const inputs = [
+    {
+      label: "Gemini Model variants",
+      type: "select",
+      options: buildModelOptions(),
+      value: DEFAULT_GEMINI_MODEL
+    },
+    ...buildTopicInputs(),
+    {
+      label: "Number of Affirmations",
+      type: "string",
+      value: String(DEFAULT_AFFIRMATION_COUNT)
+    }
+  ];
+  const result = await prompt(app, AI_DISCLAIMER, { inputs });
+  if (result === null || result === void 0 || typeof result !== "object") return null;
+  const values = normalizePromptResult(result, inputs);
+  if (!values) return null;
+  const [model, selectedTopic, customTopic, rawCount] = values;
   return {
     model: resolveModel(model),
     topic: resolveTopic(selectedTopic, customTopic),
@@ -589,10 +684,10 @@ async function runAiAffirmations(app) {
     await alert(app, STATUS_MESSAGES.cancelled, { preface: PLUGIN_NAME });
     return;
   }
-  const startedMessage = options.notices.length ? `${STATUS_MESSAGES.started}
-
-${options.notices.join("\n")}` : STATUS_MESSAGES.started;
-  await alert(app, startedMessage, { preface: PLUGIN_NAME });
+  if (options.notices.length) {
+    await alert(app, options.notices.join("\n"), { preface: PLUGIN_NAME });
+  }
+  setStatus(app, "Generating your affirmations note\u2026");
   let generated;
   try {
     const models = [options.model, ...GEMINI_FLASH_LITE_CHAIN.filter((m) => m !== options.model)];
@@ -605,6 +700,7 @@ ${options.notices.join("\n")}` : STATUS_MESSAGES.started;
       prompt: buildAffirmationsPrompt({ topic: options.topic, count: options.count })
     });
   } catch (err) {
+    setStatus(app, "");
     await alertFailure(app, "Affirmations generation failed.", err);
     return;
   }
@@ -626,6 +722,7 @@ ${options.notices.join("\n")}` : STATUS_MESSAGES.started;
       stamp
     }
   );
+  setStatus(app, "Saving your affirmations note\u2026");
   let uuid;
   try {
     uuid = await createNote(app, title, [TAG_AFFIRMATIONS_REPORTS]);
@@ -634,10 +731,21 @@ ${options.notices.join("\n")}` : STATUS_MESSAGES.started;
     }
     await insertNoteContent(app, uuid, markdown);
   } catch (err) {
-    const summary = uuid ? `Could not write the affirmations into the new note (${uuid}). The note may be empty - open it to check, or delete it.` : "Could not create the affirmations note.";
+    setStatus(app, "");
+    let summary = "Could not create the affirmations note.";
+    if (uuid) {
+      summary = `Could not write the affirmations into the new note (${uuid}).`;
+      try {
+        const deleted = await deleteNote(app, uuid);
+        summary += deleted === false ? " An empty note may have been left behind." : " The empty note was removed.";
+      } catch {
+        summary += " An empty note may have been left behind.";
+      }
+    }
     await alertFailure(app, summary, err);
     return;
   }
+  setStatus(app, "");
   try {
     await openNote(app, uuid);
   } catch (err) {

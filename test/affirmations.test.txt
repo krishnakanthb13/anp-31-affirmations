@@ -1,61 +1,23 @@
 Test Report — Affirmations (anp-31-affirmations)
 ==================================================
 
-Total test suites   : 5 passed, 5 total
+Total test suites   : 5
 Total tests         : 59
 Passed              : 59
 Failed              : 0
 Skipped             : 0
-Confidence Score    : 10/10
+Execution time      : 8.535 s
+Confidence Score    : 9/10
 Regression Coverage : Yes
-Execution Time      : 8.531 s
 
 Suite Breakdown:
-1. test/affirmations.test.js (10 passed)
-   - Entry registration (appOption["AI Affirmations Note"])
-   - End-to-end prompt -> Gemini -> createNote -> insertNoteContent -> openNote -> completion alert
-   - Custom requirement override of topic dropdown
-   - Delivered-count footer with output capped at the requested count
-   - (fallback from ...) model annotation when the Flash Lite chain takes over
-   - Input normalization notices alongside the started alert
-   - Cancellation (null and non-array prompt return regression)
-   - Missing API key early exit
-   - Empty createNote UUID regression guard
-   - Gemini, insertNoteContent, and openNote failure alerts
+- PASS anp-31-affirmations/test/constants.test.js
+- PASS anp-31-affirmations/test/utils.test.js
+- PASS anp-31-affirmations/test/amplenote.test.js
+- PASS anp-31-affirmations/test/gemini.test.js
+- PASS anp-31-affirmations/test/affirmations.test.js
 
-2. test/constants.test.js (20 passed)
-   - Active vs legacy Gemini model filtering
-   - resolveModel allowlist and default fallback
-   - Topic dropdown + Custom... + optional text input structure
-   - Random topic bounds clamping and resolution
-   - Custom topic sanitization/capping
-   - Strict affirmation count parsing/clamping/defaulting
-   - buildInputNotices feedback for normalized/truncated inputs
-   - computeAffirmationTokenBudget scaling and capping
-   - Count-pinned buildAffirmationsSchema
-   - Prompt interpolation and <topic> tag break-out prevention
-
-3. test/amplenote.test.js (7 passed)
-   - getApiKey / requireApiKey trimming, non-string safety, missing-key alert
-   - alert / prompt / createNote forwarding
-   - insertNoteContent / openNote UUID trimming and blank/missing UUID regression guard
-   - Declined navigation treated as a failure
-
-4. test/gemini.test.js (14 passed)
-   - GeminiError retryable classification (status-based and explicit override)
-   - warrantsModelFallback for unknown/unsupported models
-   - Multi-part and thought-aware response text extraction
-   - Sanitized error descriptions
-   - Request header auth (x-goog-api-key), URL encoding, pre-fetch validation
-   - Non-HTTPS redirect rejection, AbortError 504 timeout, MAX_TOKENS empty response
-   - Model fallback chain with modelUsed provenance and 404 chain advance
-   - Empty-response retry recovery and non-retryable early stop
-   - Structured JSON fence stripping, field normalization
-   - Truncated-vs-malformed JSON error split, empty affirmations rejection
-
-5. test/utils.test.js (8 passed)
-   - sanitizeInline (whitespace, invisible/bidi chars, ZWJ emoji, astral truncation, non-strings)
-   - trimText & assertSecureResponseUrl
-   - formatStamp & buildNoteTitle (valid dates + invalid Date/fallback regression)
-   - Markdown metacharacter/block-marker escaping in rendered fields
-   - renderAffirmationsNote & buildAffirmationsNoteMarkdown (normal + missing-args regression)
+Key Sync & Regression Coverage:
+- 90s total timeout budget (GEMINI_TOTAL_TIMEOUT_MS), parseRetryAfter, withTimeout(response.json())
+- safeModel escaped in note footer; coerce.js prompt normalization
+- Non-blocking setStatus progress and deleteNote rollback on insertNoteContent failure

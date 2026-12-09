@@ -1,18 +1,26 @@
-(node:14348) ExperimentalWarning: VM Modules is an experimental feature and might change at any time
+﻿node.exe : npm notice run plugin-template@0.0.89 npx
+At C:\Users\ADMIN\AppData\Roaming\npm\npx.ps1:24 char:5
++     & "node$exe"  "$basedir/node_modules/npm/bin/npx-cli.js" $args
++     ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+    + CategoryInfo          : NotSpecified: (npm notice run ...late@0.0.89 npx:String) [], RemoteException
+    + FullyQualifiedErrorId : NativeCommandError
+ 
+npm notice run ^"jest^" anp-31-affirmations/test --verbose --no-coverage
+(node:228) ExperimentalWarning: VM Modules is an experimental feature and might change at any time
 (Use `node --trace-warnings ...` to show where the warning was created)
-PASS anp-31-affirmations/test/constants.test.js
+PASS anp-31-affirmations/test/constants.test.js (5.147 s)
   constants — buildModelOptions
-    √ Happy Path: includes active models with default first and excludes legacy models (28 ms)
+    √ Happy Path: includes active models with default first and excludes legacy models (86 ms)
   constants — buildTopicInputs
-    √ Happy Path: returns topic dropdown with Custom option and optional custom text input (3 ms)
+    √ Happy Path: returns topic dropdown with Custom option and optional custom text input (5 ms)
   constants — pickRandomTopic
-    √ Happy Path: picks deterministic topic from TOPIC_POOL (5 ms)
+    √ Happy Path: picks deterministic topic from TOPIC_POOL
     √ Edge Cases: clamps out-of-bounds random values (1 ms)
   constants — resolveTopic
-    √ Happy Path: custom input overrides selected dropdown topic (2 ms)
+    √ Happy Path: custom input overrides selected dropdown topic (1 ms)
     √ Happy Path: returns selected concrete topic when custom input is empty (1 ms)
     √ Edge Cases: falls back to concrete random topic for Random Topic, Custom, or blank (1 ms)
-    √ Error Handling / Security: collapses newlines and caps custom topic length (6 ms)
+    √ Error Handling / Security: collapses newlines and caps custom topic length (1 ms)
   constants — resolveModel
     √ Happy Path: passes through catalog model ids (1 ms)
     √ Error Handling: falls back to the default for unknown, empty, or non-string values (1 ms)
@@ -21,79 +29,79 @@ PASS anp-31-affirmations/test/constants.test.js
     √ Edge Cases: clamps numeric values into the allowed range (1 ms)
     √ Error Handling: defaults non-numeric input instead of parsing leniently (1 ms)
   constants — buildInputNotices
-    √ Happy Path: returns no notices for inputs used as-is (1 ms)
-    √ Error Handling: flags non-numeric and out-of-range counts before generation (1 ms)
-    √ Edge Cases: flags custom requirements that exceed the length cap
+    √ Happy Path: returns no notices for inputs used as-is (3 ms)
+    √ Error Handling: flags non-numeric and out-of-range counts before generation (3 ms)
+    √ Edge Cases: flags custom requirements that exceed the length cap (1 ms)
   constants — computeAffirmationTokenBudget
     √ Happy Path: grows with the requested count and resolves count input safely (1 ms)
-    √ Edge Cases: stays capped even for huge counts
+    √ Edge Cases: stays capped even for huge counts (1 ms)
   constants — buildAffirmationsPrompt & schema
-    √ Happy Path: interpolates topic and count into prompt and pins schema item counts (9 ms)
+    √ Happy Path: interpolates topic and count into prompt and pins schema item counts (1 ms)
     √ Security: strips angle brackets from the topic so the tag cannot be broken out of
 
-(node:2060) ExperimentalWarning: VM Modules is an experimental feature and might change at any time
+(node:16324) ExperimentalWarning: VM Modules is an experimental feature and might change at any time
 (Use `node --trace-warnings ...` to show where the warning was created)
 PASS anp-31-affirmations/test/utils.test.js
   utils/security — sanitizeInline, trimText, assertSecureResponseUrl
-    √ Happy Path: collapses whitespace/newlines and preserves ZWJ emoji (21 ms)
-    √ Edge Cases: strips invisible/bidi chars, truncates safely on astral code points, handles non-strings (2 ms)
-    √ Error Handling: assertSecureResponseUrl accepts https/missing URL and rejects http/malformed (39 ms)
+    √ Happy Path: collapses whitespace/newlines and preserves ZWJ emoji (107 ms)
+    √ Edge Cases: strips invisible/bidi chars, truncates safely on astral code points, handles non-strings (3 ms)
+    √ Error Handling: assertSecureResponseUrl accepts https/missing URL and rejects http/malformed (134 ms)
   utils/datetime — formatStamp & buildNoteTitle
     √ Happy Path: formats deterministic YYMMDD_HHMMSS stamp and note title (1 ms)
     √ Edge Cases / Regression: handles invalid Date and blank fallback safely (1 ms)
   utils/markdown — renderAffirmationsNote & buildAffirmationsNoteMarkdown
-    √ Happy Path: renders structured affirmations and metadata footer (3 ms)
-    √ Security: escapes markdown metacharacters in model/user fields (3 ms)
-    √ Edge Cases / Regression: handles missing arguments without undefined or crashes (2 ms)
+    √ Happy Path: renders structured affirmations and metadata footer (2 ms)
+    √ Security: escapes markdown metacharacters in model/user fields (7 ms)
+    √ Edge Cases / Regression: handles missing arguments without undefined or crashes (1 ms)
 
-(node:17904) ExperimentalWarning: VM Modules is an experimental feature and might change at any time
+(node:8428) ExperimentalWarning: VM Modules is an experimental feature and might change at any time
 (Use `node --trace-warnings ...` to show where the warning was created)
-PASS anp-31-affirmations/test/gemini.test.js
-  gemini API — GeminiError, isRetryable, extractText, describeError
-    √ Happy Path: classifies retryable vs non-retryable statuses (27 ms)
-    √ Edge Cases: explicit retryable flag overrides status-based classification (1 ms)
-    √ Happy Path: warrantsModelFallback flags unknown/unsupported models only (1 ms)
-    √ Happy Path & Edge Cases: extractText joins text parts and skips thought parts (1 ms)
-    √ Error Handling: describeError maps statuses and sanitizes upstream message (2 ms)
-  gemini API — generateContent
-    √ Happy Path: sends x-goog-api-key header, encoded model, and structured schema (7 ms)
-    √ Error Handling: validates apiKey, model, and prompt before fetching (3 ms)
-    √ Error Handling: rejects insecure http redirect, AbortError timeout, and empty finishReason (8 ms)
-  gemini API — generateContentWithRetry & generateStructuredFields
-    √ Happy Path: falls back to second model when first returns 503 (2 ms)
-    √ Happy Path: advances to the next model when one is unknown or unsupported (3 ms)
-    √ Edge Cases: retries an empty response and succeeds on the next attempt (3 ms)
-    √ Error Handling: stops immediately on non-retryable 401 and rejects invalid models list (5 ms)
-    √ Happy Path & Edge Cases: generateStructuredFields strips code fences and normalizes fields (3 ms)
-    √ Error Handling: rejects malformed JSON or empty affirmations array (3 ms)
-
 PASS anp-31-affirmations/test/amplenote.test.js
   amplenote API — getApiKey & requireApiKey
-    √ Happy Path: trims and returns valid API key (4 ms)
-    √ Edge Cases: returns empty string for non-string or whitespace-only settings (2 ms)
+    √ Happy Path: trims and returns valid API key (8 ms)
+    √ Edge Cases: returns empty string for non-string or whitespace-only settings (1 ms)
     √ Error Handling: requireApiKey alerts once and returns null when key is missing (2 ms)
   amplenote API — prompt, alert, createNote
-    √ Happy Path: delegates to app methods (6 ms)
+    √ Happy Path: delegates to app methods (2 ms)
   amplenote API — insertNoteContent & openNote
     √ Happy Path: trims uuid and inserts/navigates (2 ms)
     √ Error Handling: throws when navigation is declined (4 ms)
-    √ Error Handling / Regression: rejects missing or blank note UUID (30 ms)
+    √ Error Handling / Regression: rejects missing or blank note UUID (15 ms)
 
-PASS anp-31-affirmations/test/affirmations.test.js
+PASS anp-31-affirmations/test/gemini.test.js
+  gemini API — GeminiError, isRetryable, extractText, describeError
+    √ Happy Path: classifies retryable vs non-retryable statuses (5 ms)
+    √ Edge Cases: explicit retryable flag overrides status-based classification (1 ms)
+    √ Happy Path: warrantsModelFallback flags unknown/unsupported models only (3 ms)
+    √ Happy Path & Edge Cases: extractText joins text parts and skips thought parts (1 ms)
+    √ Error Handling: describeError maps statuses and sanitizes upstream message (3 ms)
+  gemini API — generateContent
+    √ Happy Path: sends x-goog-api-key header, encoded model, and structured schema (16 ms)
+    √ Error Handling: validates apiKey, model, and prompt before fetching (2 ms)
+    √ Error Handling: rejects insecure http redirect, AbortError timeout, and empty finishReason (12 ms)
+  gemini API — generateContentWithRetry & generateStructuredFields
+    √ Happy Path: falls back to second model when first returns 503 (3 ms)
+    √ Happy Path: advances to the next model when one is unknown or unsupported (2 ms)
+    √ Edge Cases: retries an empty response and succeeds on the next attempt (14 ms)
+    √ Error Handling: stops immediately on non-retryable 401 and rejects invalid models list (1 ms)
+    √ Happy Path & Edge Cases: generateStructuredFields strips code fences and normalizes fields (2 ms)
+    √ Error Handling: rejects malformed JSON or empty affirmations array (5 ms)
+
+PASS anp-31-affirmations/test/affirmations.test.js (6.316 s)
   affirmations.js plugin entry point
-    √ Happy Path: registers appOption['AI Affirmations Note'] (6 ms)
+    √ Happy Path: registers appOption['AI Affirmations Note'] (122 ms)
     √ Happy Path: prompts, generates affirmations, creates note, opens it, and alerts completion (12 ms)
-    √ Happy Path: custom requirement overrides dropdown topic (5 ms)
-    √ Happy Path: caps output at the requested count and stamps the delivered count (10 ms)
-    √ Happy Path: stamps the model that actually generated the note when falling back (816 ms)
-    √ Edge Cases: surfaces normalization notices alongside the started alert (2 ms)
-    √ Edge Cases: cancels cleanly when prompt returns null or non-array (2 ms)
+    √ Happy Path: custom requirement overrides dropdown topic (3 ms)
+    √ Happy Path: caps output at the requested count and stamps the delivered count (2 ms)
+    √ Happy Path: stamps the model that actually generated the note when falling back (804 ms)
+    √ Edge Cases: surfaces normalization notices before generating (2 ms)
+    √ Edge Cases: cancels cleanly when prompt returns null or non-array (1 ms)
     √ Error Handling: exits before prompting when Gemini API Key is missing (1 ms)
     √ Error Handling / Regression: alerts when createNote returns empty UUID and skips insert/open (2 ms)
-    √ Error Handling: alerts cleanly when Gemini fails, insert fails, or openNote fails (7 ms)
+    √ Error Handling: alerts cleanly when Gemini fails, insert fails, or openNote fails (8 ms)
 
 Test Suites: 5 passed, 5 total
 Tests:       59 passed, 59 total
 Snapshots:   0 total
-Time:        8.531 s
+Time:        8.535 s
 Ran all test suites matching /anp-31-affirmations\\test/i.

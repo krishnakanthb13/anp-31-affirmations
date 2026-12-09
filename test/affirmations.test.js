@@ -62,7 +62,6 @@ describe("affirmations.js plugin entry point", () => {
       "Number of Affirmations"
     ]);
 
-    expect(app.alert).toHaveBeenNthCalledWith(1, STATUS_MESSAGES.started, { preface: "Affirmations" });
     expect(app.createNote).toHaveBeenCalledWith(expect.stringContaining("Confidence — "), ["-reports/-affirmations"]);
     expect(app.insertNoteContent).toHaveBeenCalledWith(
       { uuid: "note-uuid-1" },
@@ -70,7 +69,7 @@ describe("affirmations.js plugin entry point", () => {
       { atEnd: true }
     );
     expect(app.navigate).toHaveBeenCalledWith("https://www.amplenote.com/notes/note-uuid-1");
-    expect(app.alert).toHaveBeenNthCalledWith(2, STATUS_MESSAGES.completed, { preface: "Affirmations" });
+    expect(app.alert).toHaveBeenNthCalledWith(1, STATUS_MESSAGES.completed, { preface: "Affirmations" });
   });
 
   test("Happy Path: custom requirement overrides dropdown topic", async () => {
@@ -127,7 +126,7 @@ describe("affirmations.js plugin entry point", () => {
     expect(global.fetch).toHaveBeenCalledTimes(3);
   });
 
-  test("Edge Cases: surfaces normalization notices alongside the started alert", async () => {
+  test("Edge Cases: surfaces normalization notices before generating", async () => {
     global.fetch = mockGeminiAffirmations(SAMPLE_RESPONSE);
     const app = createMockApp({
       prompt: jest.fn().mockResolvedValue([DEFAULT_GEMINI_MODEL, "Confidence", "x".repeat(150), "abc"])
@@ -135,10 +134,9 @@ describe("affirmations.js plugin entry point", () => {
 
     await plugin.appOption["AI Affirmations Note"](app);
 
-    const startedMessage = app.alert.mock.calls[0][0];
-    expect(startedMessage).toContain(STATUS_MESSAGES.started);
-    expect(startedMessage).toContain("shortened to 120 characters");
-    expect(startedMessage).toContain("whole number - using 10");
+    const noticeMessage = app.alert.mock.calls[0][0];
+    expect(noticeMessage).toContain("shortened to 120 characters");
+    expect(noticeMessage).toContain("whole number - using 10");
     expect(app.createNote).toHaveBeenCalled();
   });
 
@@ -194,11 +192,13 @@ describe("affirmations.js plugin entry point", () => {
     global.fetch = mockGeminiAffirmations(SAMPLE_RESPONSE);
     const appInsertFail = createMockApp({
       prompt: jest.fn().mockResolvedValue([DEFAULT_GEMINI_MODEL, "Gratitude", "", "3"]),
-      insertNoteContent: jest.fn().mockRejectedValue(new Error("Disk full"))
+      insertNoteContent: jest.fn().mockRejectedValue(new Error("Disk full")),
+      deleteNote: jest.fn().mockResolvedValue(true)
     });
     await plugin.appOption["AI Affirmations Note"](appInsertFail);
+    expect(appInsertFail.deleteNote).toHaveBeenCalledWith({ uuid: "note-uuid-1" });
     expect(appInsertFail.alert).toHaveBeenLastCalledWith(
-      expect.stringContaining("Could not write the affirmations into the new note (note-uuid-1)."),
+      expect.stringContaining("The empty note was removed."),
       { preface: "Affirmations" }
     );
 
