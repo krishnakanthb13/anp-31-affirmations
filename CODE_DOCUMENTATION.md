@@ -59,28 +59,30 @@ Defines configuration, catalogs, input builders, and prompt/schema contracts:
 ### 2.3 `lib/api/amplenote.js`
 Thin wrappers over Amplenote's `app` API:
 - `getApiKey(app)` / `requireApiKey(app)`: Type-guarded settings lookup; alerts once with `MISSING_API_KEY_MESSAGE` when absent.
-- `alert(app, message, options)` / `prompt(app, message, options)` / `createNote(app, name, tags)`: Host pass-throughs.
-- `insertNoteContent(app, uuid, content)` / `openNote(app, uuid)`: Validated via `assertNoteUuid()` before calling `app.insertNoteContent({ uuid }, content, { atEnd: true })` or `app.navigate(...)`; `openNote()` treats a declined navigation (`navigate()` resolving `false`) as a failure.
+- `requireAppMethod(app, method)`: Validates that `app` and `app[method]` are callable before invoking host methods.
+- `alert(app, message, options)` / `prompt(app, message, options)` / `createNote(app, name, tags)` / `setStatus(app, message)`: Guarded host pass-throughs (`setStatus` is best-effort via `app.context.setStatus`).
+- `insertNoteContent(app, uuid, content)` / `deleteNote(app, uuid)` / `openNote(app, uuid)`: Validated via `assertNoteUuid()` before calling `app.insertNoteContent({ uuid }, content, { atEnd: true })`, `app.deleteNote({ uuid })`, or `app.navigate(...)` (with `encodeURIComponent(safeUuid)`); `openNote()` treats a declined navigation (`navigate()` resolving `false`) as a failure.
 
 ### 2.4 `lib/api/gemini.js`
 Direct REST client for `https://generativelanguage.googleapis.com/v1beta`:
-- `generateContent(...)`: Validates `apiKey`, `model`, and `prompt`; sends `x-goog-api-key` header (never query param); enforces `45,000 ms` `AbortController` timeout across both headers and `response.json()`; verifies final redirect URL via `assertSecureResponseUrl()` (failures are typed `GeminiError`s and never retried).
-- `generateContentWithRetry(...)`: Retries transient statuses (`0, 429, 500, 502, 503, 504`) and empty responses up to `GEMINI_RETRY_ATTEMPTS` (`2`) per model across the ordered `models` list; unknown or retired model ids (`404`, `400` "not found"/"not supported") advance to the next model immediately; hard failures (`400`, `401`, `403`, safety block) abort immediately. Returns `{ text, modelUsed }` so callers can record the model that actually produced the output; exhausted chains throw the last error annotated with the models tried.
+- `generateContent(...)`: Validates `apiKey`, `model`, `prompt`, and `assertHttpsUrl(url)`; sends `x-goog-api-key` header (never query param); enforces `45,000 ms` `AbortController` timeout across headers **and** a bounded `response.json()` read (`withTimeout`); verifies final redirect URL via `assertSecureResponseUrl()` (failures are typed `GeminiError`s and never retried).
+- `generateContentWithRetry(...)`: Retries transient statuses (`0, 429, 500, 502, 503`) and empty responses up to `GEMINI_RETRY_ATTEMPTS` (`2`) per model across the ordered `models` list under a `GEMINI_TOTAL_TIMEOUT_MS` (`90,000 ms`) deadline; honors `429` `Retry-After` headers via `parseRetryAfter()` (capped at `15,000 ms`); unknown/retired model ids (`404`, `400` "not found"/"not supported") and `504` timeouts advance to the next model immediately; hard failures (`400`, `401`, `403`, safety block) abort immediately. Returns `{ text, modelUsed }` so callers can record the model that actually produced the output; exhausted chains throw the last error annotated with the models tried.
 - `extractText(...)`: Joins all text parts of the candidate (structured JSON may arrive split across parts) and skips `thought: true` summary parts.
 - `generateStructuredFields(...)`: Strips optional markdown code fences, parses JSON (reporting replies cut off by the token limit distinctly from malformed JSON), normalizes `string` / `string[]` fields through `sanitizeInline()`, rejects empty `affirmations` arrays, and returns `{ fields, modelUsed }`.
 
-### 2.5 `lib/utils/` (`index.js`, `security.js`, `datetime.js`, `markdown.js`)
-- `security.js`: `sanitizeInline()` (strips invisible/control/bidi characters, collapses whitespace/newlines, truncates safely on code-point boundaries), `trimText()`, `assertSecureResponseUrl()`.
+### 2.5 `lib/utils/` (`index.js`, `security.js`, `datetime.js`, `markdown.js`, `coerce.js`)
+- `security.js`: `sanitizeInline()` (strips invisible/control/bidi characters, collapses whitespace/newlines, truncates safely on code-point boundaries), `trimText()`, `assertHttpsUrl()`, `assertSecureResponseUrl()`.
+- `coerce.js`: `toBoolean()` and `normalizePromptResult()` for defensive `app.prompt` response handling.
 - `datetime.js`: `formatStamp()` (`YYMMDD_HHMMSS` with invalid-`Date` fallback) and `buildNoteTitle()` (`<Topic> — <stamp>`).
-- `markdown.js`: `renderAffirmationsNote()` and `buildAffirmationsNoteMarkdown()`, with parameter defaults (`= {}`) and metadata fallbacks; every model- or user-derived field is passed through `escapeMarkdown()` so stray metacharacters and block markers render as literal text.
+- `markdown.js`: `renderAffirmationsNote()` and `buildAffirmationsNoteMarkdown()`, with parameter defaults (`= {}`) and metadata fallbacks; every model- or user-derived field (including `safeModel`) is passed through `escapeMarkdown()` so stray metacharacters and block markers render as literal text.
 
 ### 2.6 `lib/features/aiAffirmations.js`
 Orchestrates the end-to-end flow:
 1. Checks `requireApiKey(app)`.
-2. Collects `[model, selectedTopic, customTopic, rawCount]` via `collectOptions(app)` with `Array.isArray(result)` validation; the model is allowlisted (`resolveModel()`), and `buildInputNotices()` reports any normalized/truncated input alongside the `started` alert.
-3. Calls `generateStructuredFields()` with the user's chosen model followed by `GEMINI_FLASH_LITE_CHAIN`, a count-pinned `buildAffirmationsSchema()`, and a count-scaled `computeAffirmationTokenBudget()`.
+2. Collects `[model, selectedTopic, customTopic, rawCount]` via `collectOptions(app)` with `normalizePromptResult()` normalization; the model is allowlisted (`resolveModel()`), and `buildInputNotices()` alerts any normalized/truncated input before generation.
+3. Updates non-blocking progress via `setStatus()`, then calls `generateStructuredFields()` with the user's chosen model followed by `GEMINI_FLASH_LITE_CHAIN`, a count-pinned `buildAffirmationsSchema()`, and a count-scaled `computeAffirmationTokenBudget()`.
 4. Caps the affirmations at the requested count, then builds title and markdown — the footer records the delivered count and the model that actually generated the content (annotated `(fallback from <requested>)` when a backup was used).
-5. Creates note, validates non-empty `uuid`, inserts content, opens note (declined navigation counts as failure), and alerts completion — reporting distinct, sanitized errors at each step via `alertFailure()`; an insert failure tells the user the freshly created note may be empty and includes its UUID.
+5. Creates note, validates non-empty `uuid`, inserts content (best-effort rolling back via `deleteNote()` if insertion fails), opens note (declined navigation counts as failure), clears status, and alerts completion — reporting distinct, sanitized errors at each step via `alertFailure()`.
 
 ---
 
